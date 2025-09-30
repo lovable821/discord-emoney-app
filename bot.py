@@ -20,7 +20,7 @@ intents.voice_states = True
 
 class GamifyBot(commands.Bot):
     def __init__(self, config: Config, db: Database) -> None:
-        super().__init__(command_prefix="!", intents=intents)
+        super().__init__(command_prefix="!", intents=intents, help_command=None)
         self.config = config
         self.db = db
 
@@ -30,6 +30,13 @@ class GamifyBot(commands.Bot):
         await self.load_extension("cogs.leveling")
         await self.load_extension("cogs.quests")
         await self.load_extension("cogs.admin")
+        await self.load_extension("cogs.help")
+        await self.load_extension("cogs.profile")
+        await self.load_extension("cogs.slash")
+        
+        # Sync slash commands
+        synced = await self.tree.sync()
+        print(f"Synced {len(synced)} slash commands")
 
     async def close(self) -> None:
         await super().close()

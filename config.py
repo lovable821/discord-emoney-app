@@ -47,7 +47,7 @@ class Config:
             db_name=os.getenv("DB_NAME", "discord_gamify"),
             xp_per_message=int(os.getenv("XP_PER_MESSAGE", "5")),
             xp_per_message_in_success=int(os.getenv("XP_PER_MESSAGE_IN_SUCCESS", "10")),
-            message_xp_cooldown_seconds=int(os.getenv("MESSAGE_XP_COOLDOWN_SECONDS", "30")),
+            message_xp_cooldown_seconds=int(os.getenv("MESSAGE_XP_COOLDOWN_SECONDS", "60")),
             daily_quest_xp=int(os.getenv("DAILY_QUEST_XP", "25")),
             points_per_daily=int(os.getenv("POINTS_PER_DAILY", "1")),
             timezone=os.getenv("TIMEZONE", "America/New_York"),
