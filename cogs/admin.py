@@ -93,6 +93,301 @@ class Admin(commands.Cog):
         embed = brand_embed(embed, self.bot, ctx.guild, user=ctx.author)
         await ctx.send(embed=embed)
 
+    @settings.command(name="successadd")
+    async def settings_success_add(self, ctx: commands.Context, channel: discord.TextChannel) -> None:
+        """Add a channel to the success channels list."""
+        if not isinstance(ctx.author, discord.Member) or not self.is_admin(ctx.author):
+            await ctx.send(embed=error_embed("Permission Denied", "You do not have permission."))
+            return
+        
+        # Check if channel is already a success channel
+        existing = await self.bot.db.fetchrow(
+            "SELECT channel_id FROM success_channels WHERE guild_id=%s AND channel_id=%s",
+            (ctx.guild.id, channel.id)
+        )
+        if existing:
+            await ctx.send(embed=warning_embed("Already Added", f"{channel.mention} is already a success channel."))
+            return
+        
+        await self.bot.db.execute(
+            "INSERT INTO success_channels (guild_id, channel_id) VALUES (%s, %s)",
+            (ctx.guild.id, channel.id)
+        )
+        embed = success_embed("Success Channel Added", f"{channel.mention} has been added to success channels.")
+        embed = brand_embed(embed, self.bot, ctx.guild, user=ctx.author)
+        await ctx.send(embed=embed)
+
+    @settings.command(name="successremove")
+    async def settings_success_remove(self, ctx: commands.Context, channel: discord.TextChannel) -> None:
+        """Remove a channel from the success channels list."""
+        if not isinstance(ctx.author, discord.Member) or not self.is_admin(ctx.author):
+            await ctx.send(embed=error_embed("Permission Denied", "You do not have permission."))
+            return
+        
+        result = await self.bot.db.execute_with_rowcount(
+            "DELETE FROM success_channels WHERE guild_id=%s AND channel_id=%s",
+            (ctx.guild.id, channel.id)
+        )
+        
+        if result > 0:
+            embed = success_embed("Success Channel Removed", f"{channel.mention} has been removed from success channels.")
+        else:
+            embed = warning_embed("Not Found", f"{channel.mention} was not in the success channels list.")
+        embed = brand_embed(embed, self.bot, ctx.guild, user=ctx.author)
+        await ctx.send(embed=embed)
+
+    @settings.command(name="successlist")
+    async def settings_success_list(self, ctx: commands.Context) -> None:
+        """List all success channels for this guild."""
+        if not isinstance(ctx.author, discord.Member) or not self.is_admin(ctx.author):
+            await ctx.send(embed=error_embed("Permission Denied", "You do not have permission."))
+            return
+        
+        channels = await self.bot.db.fetchall(
+            "SELECT channel_id FROM success_channels WHERE guild_id=%s ORDER BY created_at",
+            (ctx.guild.id,)
+        )
+        
+        if not channels:
+            embed = warning_embed("No Success Channels", "No success channels are configured. Use `!settings successadd #channel` to add one.")
+        else:
+            channel_mentions = []
+            for row in channels:
+                channel_id = int(row[0])
+                channel = ctx.guild.get_channel(channel_id)
+                if channel:
+                    channel_mentions.append(f"• {channel.mention}")
+                else:
+                    channel_mentions.append(f"• <#{channel_id}> (deleted)")
+            
+            embed = simple_embed("Success Channels", "\n".join(channel_mentions))
+        
+        embed = brand_embed(embed, self.bot, ctx.guild, user=ctx.author)
+        await ctx.send(embed=embed)
+
+    @commands.command(name="apex")
+    async def apex_command(self, ctx: commands.Context, action: str, member_or_page: Optional[str] = None) -> None:
+        """Manage Apex Reseller badge unlocks."""
+        if not isinstance(ctx.author, discord.Member) or not self.is_admin(ctx.author):
+            await ctx.send(embed=error_embed("Permission Denied", "You do not have permission."))
+            return
+        
+        if action.lower() == "unlock":
+            if not member_or_page:
+                await ctx.send(embed=error_embed("Error", "Please specify a member to unlock the Apex Reseller badge for."))
+                return
+            
+            # Try to parse as member mention or ID
+            try:
+                member = await commands.MemberConverter().convert(ctx, member_or_page)
+            except commands.BadArgument:
+                await ctx.send(embed=error_embed("Error", "Could not find that member."))
+                return
+            
+            # Check if Apex role is set up
+            apex_role_row = await self.bot.db.fetchrow(
+                "SELECT apex_reseller_role_id FROM guild_settings WHERE guild_id=%s",
+                (ctx.guild.id,)
+            )
+            if not apex_role_row or not apex_role_row[0]:
+                await ctx.send(embed=error_embed("Error", "No Apex Reseller role set. Use `!apex set @role` first."))
+                return
+            
+            apex_role_id = apex_role_row[0]
+            apex_role = ctx.guild.get_role(apex_role_id)
+            if not apex_role:
+                await ctx.send(embed=error_embed("Error", "Apex Reseller role no longer exists. Please set a new one with `!apex set @role`."))
+                return
+            
+            # Give the user the Apex role
+            try:
+                await member.add_roles(apex_role, reason="Apex Reseller badge unlocked")
+            except discord.Forbidden:
+                await ctx.send(embed=error_embed("Error", "I don't have permission to assign the Apex Reseller role."))
+                return
+            except discord.HTTPException:
+                await ctx.send(embed=error_embed("Error", "Failed to assign the Apex Reseller role."))
+                return
+            
+            # Also unlock the badge in database
+            await self.bot.db.execute(
+                """
+                INSERT INTO apex_reseller_unlocks (guild_id, user_id, unlocked, unlocked_by)
+                VALUES (%s, %s, 1, %s)
+                ON DUPLICATE KEY UPDATE unlocked = 1, unlocked_by = %s, unlocked_at = CURRENT_TIMESTAMP
+                """,
+                (ctx.guild.id, member.id, ctx.author.id, ctx.author.id)
+            )
+            
+            embed = success_embed(
+                "Apex Reseller Badge", 
+                f"Unlocked Apex Reseller badge for {member.mention}\n"
+                f"Assigned {apex_role.mention} role and unlocked badge."
+            )
+            embed = brand_embed(embed, self.bot, ctx.guild, user=ctx.author)
+            await ctx.send(embed=embed)
+            
+        elif action.lower() == "lock":
+            if not member_or_page:
+                await ctx.send(embed=error_embed("Error", "Please specify a member to lock the Apex Reseller badge for."))
+                return
+            
+            # Try to parse as member mention or ID
+            try:
+                member = await commands.MemberConverter().convert(ctx, member_or_page)
+            except commands.BadArgument:
+                await ctx.send(embed=error_embed("Error", "Could not find that member."))
+                return
+            
+            # Check if Apex role is set up
+            apex_role_row = await self.bot.db.fetchrow(
+                "SELECT apex_reseller_role_id FROM guild_settings WHERE guild_id=%s",
+                (ctx.guild.id,)
+            )
+            if apex_role_row and apex_role_row[0]:
+                apex_role_id = apex_role_row[0]
+                apex_role = ctx.guild.get_role(apex_role_id)
+                if apex_role and apex_role in member.roles:
+                    # Remove the Apex role
+                    try:
+                        await member.remove_roles(apex_role, reason="Apex Reseller badge locked")
+                    except discord.Forbidden:
+                        await ctx.send(embed=error_embed("Error", "I don't have permission to remove the Apex Reseller role."))
+                        return
+                    except discord.HTTPException:
+                        await ctx.send(embed=error_embed("Error", "Failed to remove the Apex Reseller role."))
+                        return
+            
+            # Lock the badge in database
+            await self.bot.db.execute(
+                """
+                INSERT INTO apex_reseller_unlocks (guild_id, user_id, unlocked, unlocked_by)
+                VALUES (%s, %s, 0, %s)
+                ON DUPLICATE KEY UPDATE unlocked = 0, unlocked_by = %s, unlocked_at = CURRENT_TIMESTAMP
+                """,
+                (ctx.guild.id, member.id, ctx.author.id, ctx.author.id)
+            )
+            
+            embed = success_embed("Apex Reseller Badge", f"Locked Apex Reseller badge for {member.mention}")
+            embed = brand_embed(embed, self.bot, ctx.guild, user=ctx.author)
+            await ctx.send(embed=embed)
+            
+        elif action.lower() == "list":
+            # Parse page number if provided
+            page = 1
+            if member_or_page:
+                try:
+                    page = int(member_or_page)
+                    if page < 1:
+                        page = 1
+                except ValueError:
+                    page = 1
+            
+            # Get total count
+            total_count_row = await self.bot.db.fetchrow(
+                "SELECT COUNT(*) FROM apex_reseller_unlocks WHERE guild_id=%s AND unlocked=1",
+                (ctx.guild.id,)
+            )
+            total_users = total_count_row[0] if total_count_row else 0
+            
+            if total_users == 0:
+                embed = warning_embed("Apex Reseller Badge", "No users have the Apex Reseller badge unlocked.")
+                embed = brand_embed(embed, self.bot, ctx.guild, user=ctx.author)
+                await ctx.send(embed=embed)
+                return
+            
+            # Pagination settings
+            users_per_page = 10
+            total_pages = max(1, (total_users + users_per_page - 1) // users_per_page)
+            
+            # Clamp page to valid range
+            if page > total_pages:
+                page = total_pages
+            
+            # Get users for current page
+            offset = (page - 1) * users_per_page
+            unlocked_users = await self.bot.db.fetchall(
+                """
+                SELECT user_id, unlocked_by, unlocked_at 
+                FROM apex_reseller_unlocks 
+                WHERE guild_id=%s AND unlocked=1 
+                ORDER BY unlocked_at DESC
+                LIMIT %s OFFSET %s
+                """,
+                (ctx.guild.id, users_per_page, offset)
+            )
+            
+            lines = []
+            lines.append(f"🏆 **Apex Reseller Badge Holders** (Page {page}/{total_pages})")
+            lines.append("")
+            
+            for i, (user_id, unlocked_by, unlocked_at) in enumerate(unlocked_users):
+                user = ctx.guild.get_member(user_id)
+                unlocked_by_user = ctx.guild.get_member(unlocked_by) if unlocked_by else None
+                user_name = user.display_name if user else f"<@{user_id}>"
+                unlocked_by_name = unlocked_by_user.display_name if unlocked_by_user else f"<@{unlocked_by}>"
+                rank = offset + i + 1
+                lines.append(f"**{rank}.** {user_name} (unlocked by {unlocked_by_name})")
+            
+            # Add pagination info if multiple pages
+            if total_pages > 1:
+                lines.append("")
+                lines.append(f"Use `!apex list {page + 1}` for next page")
+                if page > 1:
+                    lines.append(f"Use `!apex list {page - 1}` for previous page")
+            
+            embed = simple_embed("", "\n".join(lines))
+            embed = brand_embed(embed, self.bot, ctx.guild, user=ctx.author)
+            await ctx.send(embed=embed)
+            
+        elif action.lower() == "set":
+            if not member_or_page:
+                await ctx.send(embed=error_embed("Error", "Please specify a role to set as the Apex Reseller role."))
+                return
+            
+            # Try to parse as role mention or ID
+            try:
+                role = await commands.RoleConverter().convert(ctx, member_or_page)
+            except commands.BadArgument:
+                await ctx.send(embed=error_embed("Error", "Could not find that role."))
+                return
+            
+            # Store the role in guild settings
+            await self.bot.db.execute(
+                """
+                INSERT INTO guild_settings (guild_id, apex_reseller_role_id)
+                VALUES (%s, %s)
+                ON DUPLICATE KEY UPDATE apex_reseller_role_id = VALUES(apex_reseller_role_id)
+                """,
+                (ctx.guild.id, role.id)
+            )
+            
+            # Auto-unlock badge for all members with this role
+            members_with_role = [member for member in ctx.guild.members if role in member.roles]
+            unlocked_count = 0
+            
+            for member in members_with_role:
+                await self.bot.db.execute(
+                    """
+                    INSERT INTO apex_reseller_unlocks (guild_id, user_id, unlocked, unlocked_by)
+                    VALUES (%s, %s, 1, %s)
+                    ON DUPLICATE KEY UPDATE unlocked = 1, unlocked_by = %s, unlocked_at = CURRENT_TIMESTAMP
+                    """,
+                    (ctx.guild.id, member.id, ctx.author.id, ctx.author.id)
+                )
+                unlocked_count += 1
+            
+            embed = success_embed(
+                "Apex Reseller Role Set", 
+                f"Set {role.mention} as the Apex Reseller role.\n"
+                f"Automatically unlocked badge for {unlocked_count} members with this role."
+            )
+            embed = brand_embed(embed, self.bot, ctx.guild, user=ctx.author)
+            await ctx.send(embed=embed)
+            
+        else:
+            await ctx.send(embed=error_embed("Error", "Usage: `!apex unlock @user`, `!apex lock @user`, `!apex set @role`, or `!apex list`"))
+
     @settings.command(name="streak")
     async def settings_streak(self, ctx: commands.Context, channel: Optional[discord.TextChannel] = None) -> None:
         if not isinstance(ctx.author, discord.Member) or not self.is_admin(ctx.author):
@@ -643,6 +938,9 @@ class Admin(commands.Cog):
 
 
 async def setup(bot: commands.Bot) -> None:
-    await bot.add_cog(Admin(bot))
+    if "Admin" not in bot.cogs:
+        await bot.add_cog(Admin(bot))
+    else:
+        print("Admin cog already loaded, skipping...")
 
 

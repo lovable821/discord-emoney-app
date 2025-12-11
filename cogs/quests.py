@@ -40,13 +40,24 @@ class Quests(commands.Cog):
         start_of_week = (now - timedelta(days=days_since_sunday)).replace(hour=0, minute=0, second=0, microsecond=0)
         weekly_key = f"{message.guild.id}_{message.author.id}_{start_of_week.date()}"
         
-        # Check if this is a success channel message
+        # Check if this is a success channel message (support multiple success channels)
+        success_channels = await self.bot.db.fetchall(
+            "SELECT channel_id FROM success_channels WHERE guild_id=%s",
+            (message.guild.id,),
+        )
+        success_channel_ids = [int(row[0]) for row in success_channels]
+        
+        # Also check legacy single success channel from guild_settings and config
         row_cfg = await self.bot.db.fetchrow(
             "SELECT success_channel_id FROM guild_settings WHERE guild_id=%s",
             (message.guild.id,),
         )
-        success_override = int(row_cfg[0]) if row_cfg and row_cfg[0] else None
-        is_success_channel = message.channel.id == (success_override or self.bot.config.success_channel_id)
+        if row_cfg and row_cfg[0]:
+            success_channel_ids.append(int(row_cfg[0]))
+        if self.bot.config.success_channel_id:
+            success_channel_ids.append(self.bot.config.success_channel_id)
+        
+        is_success_channel = message.channel.id in success_channel_ids
         
         # Update daily message count in database
         await self.bot.db.execute(
@@ -531,6 +542,9 @@ class Quests(commands.Cog):
 
 
 async def setup(bot: commands.Bot) -> None:
-    await bot.add_cog(Quests(bot))
+    if "Quests" not in bot.cogs:
+        await bot.add_cog(Quests(bot))
+    else:
+        print("Quests cog already loaded, skipping...")
 
 

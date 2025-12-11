@@ -156,48 +156,59 @@ class SlashCommands(commands.Cog):
         member: Optional[discord.Member] = None
     ) -> None:
         """Display a user's profile with stats and badges (alias for powerlevel)."""
-        # Defer the response to prevent timeout
-        await interaction.response.defer()
-        
-        if member is None:
-            member = interaction.user
-        
-        # Set page to 1 (first page)
-        page = 1
+        try:
+            # Defer the response to prevent timeout
+            await interaction.response.defer()
+            
+            if member is None:
+                member = interaction.user
+            
+            # Set page to 1 (first page)
+            page = 1
 
-        # Get user data from database
-        user_data = await self.bot.db.fetchrow(
-            "SELECT xp, power_level, points FROM users WHERE guild_id=%s AND user_id=%s",
-            (interaction.guild.id, member.id)
-        )
-
-        if not user_data:
-            # Initialize user if they don't exist
-            await self.bot.db.execute(
-                """
-                INSERT INTO users (guild_id, user_id, xp, power_level, points, last_message_ts)
-                VALUES (%s, %s, 0, 0, 0, NULL)
-                ON DUPLICATE KEY UPDATE user_id = user_id
-                """,
+            # Get user data from database
+            user_data = await self.bot.db.fetchrow(
+                "SELECT xp, power_level, points FROM users WHERE guild_id=%s AND user_id=%s",
                 (interaction.guild.id, member.id)
             )
-            xp, level, points = 0, 0, 0
-        else:
-            xp, level, points = user_data
 
-        # Generate profile image using the existing profile cog
-        profile_cog = self.bot.get_cog("Profile")
-        if profile_cog:
+            if not user_data:
+                # Initialize user if they don't exist
+                await self.bot.db.execute(
+                    """
+                    INSERT INTO users (guild_id, user_id, xp, power_level, points, last_message_ts)
+                    VALUES (%s, %s, 0, 0, 0, NULL)
+                    ON DUPLICATE KEY UPDATE user_id = user_id
+                    """,
+                    (interaction.guild.id, member.id)
+                )
+                xp, level, points = 0, 0, 0
+            else:
+                xp, level, points = user_data
+
+            # Generate profile image using the existing profile cog
+            profile_cog = self.bot.get_cog("Profile")
+            if profile_cog:
+                try:
+                    profile_image = await profile_cog.generate_profile_image(member, xp, level, page)
+                    
+                    # Send only the image (no embed)
+                    file = discord.File(profile_image, filename="profile.png")
+                    await interaction.followup.send(file=file)
+                except Exception as e:
+                    print(f"Error generating profile image: {e}")
+                    await interaction.followup.send(f"Error generating profile: {e}", ephemeral=True)
+            else:
+                await interaction.followup.send("Profile system not available.", ephemeral=True)
+        except discord.NotFound:
+            # Interaction already expired, can't respond
+            print("Interaction expired before response could be sent")
+        except Exception as e:
+            print(f"Unexpected error in powerlevel command: {e}")
             try:
-                profile_image = await profile_cog.generate_profile_image(member, xp, level, page)
-                
-                # Send only the image (no embed)
-                file = discord.File(profile_image, filename="profile.png")
-                await interaction.followup.send(file=file)
-            except Exception as e:
-                await interaction.followup.send(f"Error generating profile: {e}", ephemeral=True)
-        else:
-            await interaction.followup.send("Profile system not available.", ephemeral=True)
+                await interaction.followup.send(f"An error occurred: {e}", ephemeral=True)
+            except discord.NotFound:
+                print("Could not send error response - interaction expired")
 
     @discord.app_commands.command(name="leaderboard", description="Show the top users by power level")
     async def leaderboard_slash(self, interaction: discord.Interaction, page: int = 1) -> None:
@@ -218,4 +229,7 @@ class SlashCommands(commands.Cog):
 
 
 async def setup(bot: commands.Bot) -> None:
-    await bot.add_cog(SlashCommands(bot))
+    if "SlashCommands" not in bot.cogs:
+        await bot.add_cog(SlashCommands(bot))
+    else:
+        print("SlashCommands cog already loaded, skipping...")

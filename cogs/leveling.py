@@ -48,13 +48,24 @@ class Leveling(commands.Cog):
             return
         self._message_cooldown[message.author.id] = now
 
-        # Allow DB override for success channel if set
+        # Check if this is a success channel message (support multiple success channels)
+        success_channels = await self.bot.db.fetchall(
+            "SELECT channel_id FROM success_channels WHERE guild_id=%s",
+            (message.guild.id,),
+        )
+        success_channel_ids = [int(row[0]) for row in success_channels]
+        
+        # Also check legacy single success channel from guild_settings and config
         db_row = await self.bot.db.fetchrow(
             "SELECT success_channel_id, power_roles_json FROM guild_settings WHERE guild_id=%s",
             (message.guild.id,),
         )
-        success_override = int(db_row[0]) if db_row and db_row[0] else None
-        in_success = message.channel.id == (success_override or self.bot.config.success_channel_id)
+        if db_row and db_row[0]:
+            success_channel_ids.append(int(db_row[0]))
+        if self.bot.config.success_channel_id:
+            success_channel_ids.append(self.bot.config.success_channel_id)
+        
+        in_success = message.channel.id in success_channel_ids
         xp_gain = (
             self.bot.config.xp_per_message_in_success if in_success else self.bot.config.xp_per_message
         )
@@ -120,11 +131,11 @@ class Leveling(commands.Cog):
                     # Build badges list dynamically based on DB levels
                     # Use available badge images, cycling through them if there are more levels than images
                     available_badge_images = [
-                        "assets/badge/bronze_logo_new_64x64.webp",
-                        "assets/badge/silver_logo_new_64x64.webp",
-                        "assets/badge/gold_logo_64x64.webp",
-                        "assets/badge/platinum_logo_64x64.webp",
-                        "assets/badge/apex_reseller_logo_64x64_filled_v3.webp",
+                        "assets/badge/1.png",
+                        "assets/badge/2.png",
+                        "assets/badge/3.png",
+                        "assets/badge/4.png",
+                        "assets/badge/5.png",
                     ]
                     ordered_badge_images = []
                     for i in range(len(badge_levels)):
@@ -237,6 +248,9 @@ class Leveling(commands.Cog):
 
 
 async def setup(bot: commands.Bot) -> None:
-    await bot.add_cog(Leveling(bot))
+    if "Leveling" not in bot.cogs:
+        await bot.add_cog(Leveling(bot))
+    else:
+        print("Leveling cog already loaded, skipping...")
 
 

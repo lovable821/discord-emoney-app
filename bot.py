@@ -27,12 +27,23 @@ class GamifyBot(commands.Bot):
     async def setup_hook(self) -> None:
         await self.db.connect()
         await self.db.migrate()
-        await self.load_extension("cogs.leveling")
-        await self.load_extension("cogs.quests")
-        await self.load_extension("cogs.admin")
-        await self.load_extension("cogs.help")
-        await self.load_extension("cogs.profile")
-        await self.load_extension("cogs.slash")
+        
+        # Load extensions with error handling
+        extensions = [
+            "cogs.leveling",
+            "cogs.quests", 
+            "cogs.admin",
+            "cogs.help",
+            "cogs.profile",
+            "cogs.slash"
+        ]
+        
+        for ext in extensions:
+            try:
+                await self.load_extension(ext)
+                print(f"Loaded {ext}")
+            except Exception as e:
+                print(f"Failed to load {ext}: {e}")
         
         # Sync slash commands
         synced = await self.tree.sync()

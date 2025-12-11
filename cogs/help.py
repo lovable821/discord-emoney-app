@@ -52,11 +52,20 @@ class Help(commands.Cog):
         lines.append("")
         lines.append("**Server Settings:**")
         lines.append("- **!settings** — Show current success/streak channels")
-        lines.append("- **!settings success #channel** — Set success channel")
+        lines.append("- **!settings success #channel** — Set legacy success channel")
+        lines.append("- **!settings successadd #channel** — Add success channel")
+        lines.append("- **!settings successremove #channel** — Remove success channel")
+        lines.append("- **!settings successlist** — List all success channels")
         lines.append("- **!settings streak #channel** — Set streak channel")
         lines.append("- **!powerroles** — Show power level role mappings")
         lines.append("- **!powerroles set <level> @role** — Map level to role")
         lines.append("- **!powerroles clear <level>** — Remove mapping")
+        lines.append("")
+        lines.append("**Apex Reseller Badge:**")
+        lines.append("- **!apex set @role** — Set Apex Reseller role (required first)")
+        lines.append("- **!apex unlock @user** — Give user Apex role + unlock badge")
+        lines.append("- **!apex lock @user** — Remove Apex role + lock badge")
+        lines.append("- **!apex list [page]** — List users with Apex Reseller badge (paginated)")
         lines.append("")
         lines.append("**Other Admin:**")
         lines.append("- **!stageadd [points]** — Add points to everyone in your voice channel")
@@ -69,6 +78,9 @@ class Help(commands.Cog):
 
 
 async def setup(bot: commands.Bot) -> None:
-    await bot.add_cog(Help(bot))
+    if "Help" not in bot.cogs:
+        await bot.add_cog(Help(bot))
+    else:
+        print("Help cog already loaded, skipping...")
 
 

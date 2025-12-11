@@ -23,8 +23,10 @@ def _load_font(size: int) -> "ImageFont.FreeTypeFont":  # type: ignore
         raise RuntimeError("Pillow is not installed; run `pip install pillow`")
 
     candidates = [
-        "assets/Inter-SemiBold.ttf",
-        "assets/Inter-Bold.ttf",
+        "assets/font/comicbd.ttf",
+        "assets/font/arial.ttf",
+        "assets/font/Inter-SemiBold.ttf",
+        "assets/font/Inter-Bold.ttf",
         "comicbd.ttf",
         "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf",
     ]

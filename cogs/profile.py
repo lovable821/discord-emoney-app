@@ -197,21 +197,37 @@ class Profile(commands.Cog):
             avatar_y = banner_padding + banner_height - 60  # Overlap with banner
             img.paste(circular_avatar, (avatar_x, avatar_y), circular_avatar)
 
-        # Try to load a font, fallback to default if not available
+        # Try to load fonts from assets/font folder, fallback to default if not available
         try:
-            title_font = ImageFont.truetype("arial.ttf", 30)
-            text_font = ImageFont.truetype("comicbd.ttf", 17)
-            stat_header_font = ImageFont.truetype("comicbd.ttf", 38)
-            small_font = ImageFont.truetype("comicbd.ttf", 24)
-            stat_value_font = ImageFont.truetype("comicbd.ttf", 26)
-            badges_font = ImageFont.truetype("comicbd.ttf", 24)  # Bold font for BADGES
-        except:
-            title_font = ImageFont.load_default()
-            text_font = ImageFont.load_default()
-            stat_header_font = ImageFont.load_default()
-            small_font = ImageFont.load_default()
-            stat_value_font = ImageFont.load_default()
-            badges_font = ImageFont.load_default()
+            print("Attempting to load custom fonts from assets/font/...")
+            title_font = ImageFont.truetype("assets/font/arial.ttf", 30)
+            text_font = ImageFont.truetype("assets/font/comicbd.ttf", 17)
+            stat_header_font = ImageFont.truetype("assets/font/comicbd.ttf", 38)
+            small_font = ImageFont.truetype("assets/font/comicbd.ttf", 24)
+            stat_value_font = ImageFont.truetype("assets/font/comicbd.ttf", 26)
+            badges_font = ImageFont.truetype("assets/font/comicbd.ttf", 24)  # Bold font for BADGES
+            print("✅ Successfully loaded custom fonts!")
+        except Exception as e:
+            print(f"❌ Failed to load assets/font/ fonts: {e}")
+            # Fallback to system fonts if assets fonts not found
+            try:
+                print("Attempting to load system fonts...")
+                title_font = ImageFont.truetype("arial.ttf", 30)
+                text_font = ImageFont.truetype("comicbd.ttf", 17)
+                stat_header_font = ImageFont.truetype("comicbd.ttf", 38)
+                small_font = ImageFont.truetype("comicbd.ttf", 24)
+                stat_value_font = ImageFont.truetype("comicbd.ttf", 26)
+                badges_font = ImageFont.truetype("comicbd.ttf", 24)
+                print("✅ Successfully loaded system fonts!")
+            except Exception as e2:
+                print(f"❌ Failed to load system fonts: {e2}, using default fonts")
+                # Final fallback to default fonts
+                title_font = ImageFont.load_default()
+                text_font = ImageFont.load_default()
+                stat_header_font = ImageFont.load_default()
+                small_font = ImageFont.load_default()
+                stat_value_font = ImageFont.load_default()
+                badges_font = ImageFont.load_default()
 
         # Theme colors (dark purple background)
         text_color = (240, 240, 245)
@@ -364,19 +380,30 @@ class Profile(commands.Cog):
         # Build badges list dynamically based on DB levels
         # Use available badge images, cycling through them if there are more levels than images
         available_badge_images = [
-            os.path.join("assets", "badge", "bronze_logo_new_64x64.webp"),
-            os.path.join("assets", "badge", "silver_logo_new_64x64.webp"),
-            os.path.join("assets", "badge", "gold_logo_64x64.webp"),
-            os.path.join("assets", "badge", "platinum_logo_64x64.webp"),
-            os.path.join("assets", "badge", "apex_reseller_logo_64x64_filled_v3.webp"),
+            os.path.join("assets", "badge", "1.png"),
+            os.path.join("assets", "badge", "2.png"),
+            os.path.join("assets", "badge", "3.png"),
+            os.path.join("assets", "badge", "4.png"),
+            os.path.join("assets", "badge", "5.png"),
         ]
         ordered_badge_images = []
+        
+        # Add level-based badges (first 4 slots)
         for i in range(len(badge_levels)):
-            if i < len(available_badge_images):
-                ordered_badge_images.append(available_badge_images[i])
-            else:
-                # Cycle through available images if more levels than images
-                ordered_badge_images.append(available_badge_images[i % len(available_badge_images)])
+            if i < 4:  # Only use first 4 slots for level-based badges
+                if i < len(available_badge_images):
+                    ordered_badge_images.append(available_badge_images[i])
+                else:
+                    # Cycle through available images if more levels than images
+                    ordered_badge_images.append(available_badge_images[i % len(available_badge_images)])
+        
+        # Always add Apex badge as 5th badge (index 4)
+        if len(ordered_badge_images) < 5:
+            # Pad with empty slots if needed to reach 5th position
+            while len(ordered_badge_images) < 4:
+                ordered_badge_images.append(None)  # Empty slot
+            # Add Apex badge as 5th badge
+            ordered_badge_images.append(available_badge_images[4])  # Apex badge
         
         badges_per_page = min(5, len(ordered_badge_images))  # Max 5 per page, but adapt to actual badge count
         start_badge = (page - 1) * badges_per_page
@@ -405,11 +432,31 @@ class Profile(commands.Cog):
             image_path = None
             if idx < total_badges:
                 image_path = ordered_badge_images[idx]
-                # Check if user has the corresponding role for this badge
-                if idx < len(badge_levels):
-                    level_key = str(badge_levels[idx])
-                    role_id = role_map.get(level_key)
-                    has_badge = bool(role_id and role_id in member_role_ids)
+                
+                # Special case: 5th badge (Apex Reseller) is manually controlled
+                if idx == 4:  # 5th badge (0-indexed)
+                    # Check if user has manual apex reseller unlock
+                    apex_unlock = await self.bot.db.fetchrow(
+                        "SELECT unlocked FROM apex_reseller_unlocks WHERE guild_id=%s AND user_id=%s",
+                        (member.guild.id, member.id)
+                    )
+                    has_badge = bool(apex_unlock and apex_unlock[0])
+                    
+                    # Also check if user has the apex reseller role
+                    if not has_badge:
+                        apex_role_row = await self.bot.db.fetchrow(
+                            "SELECT apex_reseller_role_id FROM guild_settings WHERE guild_id=%s",
+                            (member.guild.id,)
+                        )
+                        if apex_role_row and apex_role_row[0]:
+                            apex_role_id = apex_role_row[0]
+                            has_badge = apex_role_id in member_role_ids
+                else:
+                    # Regular badge logic - check if user has the corresponding role
+                    if idx < len(badge_levels):
+                        level_key = str(badge_levels[idx])
+                        role_id = role_map.get(level_key)
+                        has_badge = bool(role_id and role_id in member_role_ids)
 
             if idx < total_badges and image_path:
                 # Simple approach: just show the badge image
@@ -565,4 +612,7 @@ class Profile(commands.Cog):
 
 
 async def setup(bot: commands.Bot) -> None:
-    await bot.add_cog(Profile(bot))
+    if "Profile" not in bot.cogs:
+        await bot.add_cog(Profile(bot))
+    else:
+        print("Profile cog already loaded, skipping...")

@@ -78,6 +78,7 @@ class Database:
                 await ensure_column("guild_settings", "success_channel_id", "success_channel_id BIGINT NULL")
                 await ensure_column("guild_settings", "streak_channel_id", "streak_channel_id BIGINT NULL")
                 await ensure_column("guild_settings", "power_roles_json", "power_roles_json TEXT NULL")
+                await ensure_column("guild_settings", "apex_reseller_role_id", "apex_reseller_role_id BIGINT NULL")
                 await ensure_column("daily_progress", "messages_completed", "messages_completed TINYINT(1) NOT NULL DEFAULT 0")
                 await ensure_column("daily_progress", "success_completed", "success_completed TINYINT(1) NOT NULL DEFAULT 0")
                 await ensure_column("daily_progress", "message_count", "message_count INT NOT NULL DEFAULT 0")
@@ -86,6 +87,28 @@ class Database:
                 await ensure_column("weekly_progress", "success_completed", "success_completed TINYINT(1) NOT NULL DEFAULT 0")
                 await ensure_column("weekly_progress", "message_count", "message_count INT NOT NULL DEFAULT 0")
                 await ensure_column("weekly_progress", "success_count", "success_count INT NOT NULL DEFAULT 0")
+                await cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS success_channels (
+                        guild_id BIGINT NOT NULL,
+                        channel_id BIGINT NOT NULL,
+                        created_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY (guild_id, channel_id)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                    """
+                )
+                await cur.execute(
+                    """
+                    CREATE TABLE IF NOT EXISTS apex_reseller_unlocks (
+                        guild_id BIGINT NOT NULL,
+                        user_id BIGINT NOT NULL,
+                        unlocked TINYINT(1) NOT NULL DEFAULT 1,
+                        unlocked_by BIGINT NULL,
+                        unlocked_at TIMESTAMP DEFAULT CURRENT_TIMESTAMP,
+                        PRIMARY KEY (guild_id, user_id)
+                    ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4;
+                    """
+                )
                 await cur.execute(
                     """
                     CREATE TABLE IF NOT EXISTS daily_progress (
